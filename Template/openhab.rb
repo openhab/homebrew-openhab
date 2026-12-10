@@ -49,7 +49,11 @@ class FORMULA_NAME < Formula
   # Puts user-immutable stuff (artefacts like scripts, JARs, OSGi bundles) into the Homebrew Cellar.
   # This method MUST not write to user-mutable directories.
   def install
-    check_running
+    # Immediately abort if an instance of openHAB is running
+    unless `pgrep -f "openhab.*java"`.strip.empty?
+      odie "openHAB is running! Please stop the process before continuing.\n" \
+           "If openHAB is running as Homebrew service, execute brew services stop --keep $SERVICE_NAME"
+    end
 
     # Install start scripts & runtime (jars, OSGi bundles etc.)
     openhab_home.install_metafiles
@@ -93,149 +97,209 @@ class FORMULA_NAME < Formula
       )
     EOS
     chmod 0755, bin/"$SERVICE_NAME"
-  end
 
-  # Immediately aborts Formula execution if an instance of openHAB is running.
-  def check_running
-    running_processes = `pgrep -f "openhab.*java"`.strip
+    # Script to prepare the user-mutable directories (configuration, userdata) and to run the update tasks.
+    # Invoked by post_install_steps with the env file and the directory holding the distro's conf & userdata.
+    # Adapted from the [openHAB Distribution update script](https://github.com/openhab/openhab-distro/blob/main/distributions/openhab/src/main/resources/bin/update)
+    (openhab_home/"homebrew-post-install").write <<~'EOS'
+      #!/bin/bash
+      set -euo pipefail
 
-    unless running_processes.empty?
-      odie "openHAB is running! Please stop the process before continuing.\n" \
-           "If openHAB is running as Homebrew service, execute brew services stop --keep $SERVICE_NAME"
-    end
-  end
+      set -a
+      # shellcheck source=/dev/null
+      . "$1"
+      set +a
+      dist=$2
+      update_list=$OPENHAB_RUNTIME/bin/update.lst
 
-  # Reads the version string from a given file.
-  #
-  # @param file [Pathname, File] the file to read the version from
-  # @return [String, nil] the version string if found, otherwise nil
-  def read_version(file)
-    return unless file.exist?
+      ohai() { printf '==> %s\n' "$*"; }
+      opoo() { printf 'Warning: %s\n' "$*" >&2; }
 
-    file.read[/^openhab-distro\s*:\s*(.*)$/, 1]&.strip
-  end
+      # Prints the openHAB version from the given version.properties file, if the file exists.
+      read_version() {
+        if [ -f "$1" ]; then
+          awk '/^openhab-distro[[:space:]]*:/ {
+            sub(/^[^:]*:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit
+          }' "$1"
+        fi
+      }
 
-  # Converts a version string into a numeric representation.
-  #
-  # @param version [String] the version string in the format "X.Y.Z" or "X.Y.Z-suffix"
-  # @return [Integer] the numeric version calculated as (major * 10000 + minor * 100 + patch)
-  def get_version_number(version)
-    parts = version.split(".")
-    first = parts[0].to_i
-    second = parts[1].to_i
-    third = parts[2].split("-")[0].to_i
-    (first * 10000) + (second * 100) + third
-  end
+      # Converts a version string (X.Y.Z, X.Y.Z-suffix or X.Y.Z.suffix) into major * 10000 + minor * 100 + patch.
+      version_number() {
+        local major minor patch
+        IFS=. read -r major minor patch _ <<< "$1"
+        major=${major%%[!0-9]*}
+        minor=${minor%%[!0-9]*}
+        patch=${patch%%[!0-9]*}
+        echo $((10#${major:-0} * 10000 + 10#${minor:-0} * 100 + 10#${patch:-0}))
+      }
 
-  # Runs a command from the O`$OPENHAB_RUNTIME/bin/update.lst`.
-  #
-  # @param command_line [String] the command to execute in the format CMD;PARAM1[;PARAM2][;PARAM3],
-  #                              parameters in square brackets are optional
-  def run_command(command_line)
-    line = command_line.dup
-    line.gsub!("$OPENHAB_USERDATA", openhab_userdata)
-    line.gsub!("$OPENHAB_CONF", openhab_conf)
-    line.gsub!("$OPENHAB_HOME", openhab_home)
+      # Runs a command from the update list in the format CMD;PARAM1[;PARAM2][;PARAM3].
+      run_command() {
+        local line=$1 command param1 param2 param3
+        line=${line//\$OPENHAB_USERDATA/$OPENHAB_USERDATA}
+        line=${line//\$OPENHAB_CONF/$OPENHAB_CONF}
+        line=${line//\$OPENHAB_HOME/$OPENHAB_HOME}
+        IFS=';' read -r command param1 param2 param3 _ <<< "$line"
 
-    parts = line.split(";")
-    command, param1, param2, param3 = parts
+        case $command in
+          DEFAULT)
+            if [ -e "$param1" ]; then
+              ohai "Adding '.bak' to $param1"
+              mv "$param1" "$param1.bak"
+            fi
+            ;;
+          DELETE)
+            if [ -f "$param1" ]; then
+              ohai "Deleting File: $param1"
+              rm -f "$param1"
+            fi
+            ;;
+          DELETEDIR)
+            if [ -d "$param1" ]; then
+              ohai "Deleting Directory: $param1"
+              rm -rf "$param1"
+            fi
+            ;;
+          MOVE)
+            if [ -e "$param1" ]; then
+              ohai "Moving: From $param1 to $param2"
+              mkdir -p "$(dirname "$param2")"
+              mv "$param1" "$param2"
+            fi
+            ;;
+          REPLACE)
+            if [ -f "$param3" ]; then
+              ohai "Replacing: String $param1 to $param2 in file $param3"
+              sed -i.bak -e "s:$param1:$param2:g" "$param3"
+            fi
+            ;;
+          NOTE) ohai "$param1" ;;
+          ALERT) opoo "$param1" ;;
+        esac
+      }
 
-    case command
-    when "DEFAULT"
-      ohai "Adding '.bak' to #{param1}"
-      mv(param1, "#{param1}.bak") if File.exist?(param1)
-    when "DELETE"
-      if File.file?(param1)
-        ohai "Deleting File: #{param1}"
-        rm(param1)
-      end
-    when "DELETEDIR"
-      if Dir.exist?(param1)
-        ohai "Deleting Directory: #{param1}"
-        rm_r(param1)
-      end
-    when "MOVE"
-      ohai "Moving: From #{param1} to #{param2}"
-      file_dir = File.dirname(param2)
-      mkdir_p(file_dir)
-      mv(param1, param2)
-    when "REPLACE"
-      if File.file?(param3)
-        ohai "Replacing: String #{param1} to #{param2} in file #{param3}"
-        # Create backup
-        backup_file = "#{param3}.bak"
-        cp(param3, backup_file)
-        # Perform replacement using regex
-        text = File.read(param3).gsub(Regexp.new(param1), param2)
-        File.write(param3, text)
-      end
-    when "NOTE"
-      ohai param1
-    when "ALERT"
-      opoo param1
-    end
-  end
+      # Runs the commands of a section of the update list for all versions newer than the installed version.
+      scan_versioning_list() {
+        local section=$1 message=$2 in_section=false in_new_version=false line line_version
+        [ -f "$update_list" ] || return 0
 
-  # Scans the `$OPENHAB_RUNTIME/bin/update.lst` versioning list for commands
-  # that are specific to the current version and the section parameter.
-  #
-  # @param current_version [String] the installed version (not the version that is being installed now)
-  # @param section [String] the section to scan
-  # @param version_message [String] the version message to print if a relevant section is found
-  def scan_versioning_list(current_version, section, version_message)
-    update_list_file = openhab_runtime/"bin/update.lst"
-    current_version_number = get_version_number(current_version)
-    return unless update_list_file.exist?
+        while IFS= read -r line || [ -n "$line" ]; do
+          # Trim leading and trailing whitespace
+          line=${line#"${line%%[![:space:]]*}"}
+          line=${line%"${line##*[![:space:]]}"}
+          case $line in
+            '') ;;
+            "[[$section]]") in_section=true ;;
+            '[['*']]') if $in_section; then break; fi ;;
+            '['*.*.*']')
+              if $in_section; then
+                line_version=${line#\[}
+                line_version=${line_version%\]}
+                if [ "$current_version_number" -lt "$(version_number "$line_version")" ]; then
+                  in_new_version=true
+                  ohai "$message $line_version"
+                else
+                  in_new_version=false
+                fi
+              fi
+              ;;
+            *) if $in_section && $in_new_version; then run_command "$line"; fi ;;
+          esac
+        done < "$update_list"
+      }
 
-    in_section = false
-    in_new_version = false
+      current_version=$(read_version "$OPENHAB_USERDATA/etc/version.properties")
+      new_version=$(read_version "$dist/userdata/etc/version.properties")
+      is_upgrade=false
+      if [ -n "$current_version" ] && [ "$new_version" != "$current_version" ]; then
+        is_upgrade=true
+        current_version_number=$(version_number "$current_version")
+        scan_versioning_list MSG "Important notes for version"
+        scan_versioning_list PRE "Performing pre-update tasks for version"
+      fi
 
-    update_list_file.each_line do |line|
-      line.strip!
-      next if line.empty?
+      # Install the default configuration: identical files are skipped, changed files are installed as .dist-new
+      ohai "Installing default configuration ..."
+      find "$dist/conf" ! -type d -print0 | while IFS= read -r -d '' file; do
+        target=$OPENHAB_CONF/${file#"$dist/conf/"}
+        mkdir -p "$(dirname "$target")"
+        if [ -e "$target" ]; then
+          if cmp -s "$file" "$target"; then
+            continue
+          fi
+          opoo "Installed new version of file $target as $(basename "$target").dist-new. Please check for changes!"
+          target=$target.dist-new
+        fi
+        cp "$file" "$target"
+      done
 
-      case line
-      when "[[#{section}]]"
-        in_section = true
-      when /\[\[.*\]\]/
-        break if in_section
-      when /^\[.*\..*\..*\]$/
-        if in_section
-          line_version = line.match(/\[(.*)\]/)[1]
-          line_version_number = get_version_number(line_version)
-          if current_version_number < line_version_number
-            in_new_version = true
-            ohai "#{version_message} #{line_version}"
-          else
-            in_new_version = false
-          end
-        end
+      # Install all system files on installation, only update those from the sysfiles list on upgrade
+      if [ -z "$(ls -A "$OPENHAB_USERDATA")" ]; then
+        ohai "Installing system files ..."
+        cp -R "$dist/userdata/." "$OPENHAB_USERDATA"
       else
-        run_command(line) if in_section && in_new_version
+        ohai "Updating system files ..."
+        if [ -f "$OPENHAB_RUNTIME/bin/userdata_sysfiles.lst" ]; then
+          while IFS= read -r file || [ -n "$file" ]; do
+            # Trim leading and trailing whitespace
+            file=${file#"${file%%[![:space:]]*}"}
+            file=${file%"${file##*[![:space:]]}"}
+            if [ -n "$file" ] && [ -e "$dist/userdata/etc/$file" ]; then
+              mkdir -p "$(dirname "$OPENHAB_USERDATA/etc/$file")"
+              cp "$dist/userdata/etc/$file" "$OPENHAB_USERDATA/etc/$file"
+            fi
+          done < "$OPENHAB_RUNTIME/bin/userdata_sysfiles.lst"
+        fi
+      fi
+      # Ensure the backup directory exists (must NOT be done before copying the system files)
+      mkdir -p "$OPENHAB_BACKUPS"
+
+      # Clean up default configuration and system files from their temporary location
+      rm -rf "$dist"
+
+      # Remove caches to avoid Karaf issues on upgrade
+      ohai "Clearing cache ..."
+      rm -rf "$OPENHAB_USERDATA/cache" "$OPENHAB_USERDATA/tmp" "$OPENHAB_USERDATA/marketplace" "$OPENHAB_USERDATA/kar"
+
+      if $is_upgrade; then
+        scan_versioning_list POST "Performing post-update tasks for version"
+      fi
+
+      # Run the openHAB JSON database upgrade tool, showing its error output only if it fails
+      if [ -d "$OPENHAB_USERDATA/jsondb" ]; then
+        ohai "Starting JSON database update ..."
+        if errors=$(unset _JAVA_OPTIONS; "$JAVA_HOME/bin/java" -jar "$OPENHAB_RUNTIME/bin/upgradetool.jar" 2>&1 >&3); then
+          ohai "JSON database updated successfully."
+        else
+          printf '%s\n' "$errors" >&2
+          opoo "Update tool failed, please check the openHAB website (www.openhab.org)" \
+            "for manual update instructions."
+        fi
+      fi 3>&1
+    EOS
+    chmod 0755, openhab_home/"homebrew-post-install"
+  end
+
+  # Invoked by Homebrew after installation is finished.
+  #
+  # Prepares user-mutable stuff (configuration, runtime data, logs) and executes post install tasks.
+  post_install_steps do
+    mkdir_p "openhab", base: :etc
+    mkdir_p "lib/openhab", base: :var
+    mkdir_p "log/openhab", base: :var
+
+    # Move the default file from its legacy location
+    if_path_exists "openhab/default", base: :etc do
+      unless_path_exists "default/$SERVICE_NAME", base: :etc do
+        move "openhab/default", "default/$SERVICE_NAME", source_base: :etc, target_base: :etc
       end
     end
-  end
 
-  # Removes various caches.
-  #
-  # This avoids Karaf issues on upgrade.
-  def remove_cache
-    %w[cache tmp marketplace kar].each do |d|
-      dir = openhab_userdata/d
-      rm_r(dir) if dir.exist?
-    end
-  end
-
-  # Installs the `etc/default/$SERVICE_NAME` file.
-  # It is the equivalent of the `/etc/default/openhab` file on Deb/Rpm installations.
-  #
-  # Adapted from the [openHAB Linuxpkg resources](https://github.com/openhab/openhab-linuxpkg/blob/main/resources/etc/default/openhab).
-  def install_default_file
-    default_file = openhab_default
-
-    return if default_file.exist?
-
-    default_file.write <<~EOS
+    # Install the `etc/default/$SERVICE_NAME` file if not present.
+    # It is the equivalent of the `/etc/default/openhab` file on Deb/Rpm installations.
+    # Adapted from the [openHAB Linuxpkg resources](https://github.com/openhab/openhab-linuxpkg/blob/main/resources/etc/default/openhab).
+    write_file "default/$SERVICE_NAME", <<~EOS, base: :etc, overwrite: false
       # openHAB service options
 
       #########################
@@ -262,154 +326,10 @@ class FORMULA_NAME < Formula
       ##   EXTRA_JAVA_OPTS="-Dgnu.io.rxtx.SerialPorts=/dev/ttyZWAVE:/dev/ttyUSB0:/dev/ttyS0:/dev/ttyS2:/dev/ttyACM0:/dev/ttyAMA0"
       ##   EXTRA_JAVA_OPTS="-Djna.library.path=/lib/arm-linux-gnueabihf/ -Duser.timezone=Europe/Berlin -Dgnu.io.rxtx.SerialPorts=/dev/ttyZWave"
 
-      EXTRA_JAVA_OPTS="-Djna.library.path=#{HOMEBREW_PREFIX}/lib/"
+      EXTRA_JAVA_OPTS="-Djna.library.path={{HOMEBREW_PREFIX}}/lib/"
     EOS
-  end
 
-  # Installs the default configuration from the distro tarball to the configuration directory.
-  #
-  # This method copies all files from the tarballs `conf` directory to `$OPENHAB_CONF`.
-  # - If a file already exists and is identical, it is skipped.
-  # - If a file exists but is different, it is installed with a `.dist-new` extension, and a warning is issued.
-  def install_default_configuration
-    src = pkgshare/"conf"
-    src.find do |path|
-      next if path.directory?
-
-      relative = path.relative_path_from(src)
-      target = openhab_conf/relative
-
-      target.dirname.mkpath
-
-      if target.exist?
-        # File identical, skip
-        next if compare_file(path, target)
-
-        # Different file, save as .dist-new
-        opoo "Installed new version of file #{target} as #{target.basename}.dist-new. Please check for changes!"
-        target = target.sub_ext("#{target.extname}.dist-new")
-      end
-
-      cp(path, target)
-    end
-  end
-
-  # Installs the system files from the distro tarball.
-  #
-  # Use this method if no system files are present, i.e. on installation.
-  # Do NOT use this method if system files are already present, as it would overwrite them.
-  def install_system_files
-    src = pkgshare/"userdata"
-    src.find do |path|
-      next if path.directory?
-
-      relative = path.relative_path_from(src)
-      target = openhab_userdata/relative
-      mkdir_p target.dirname
-      cp(path, target)
-    end
-  end
-
-  # Updates the system files from the distro tarball according to
-  # the `$OPENHAB_RUNTIME/bin/userdata_sysfiles.lst` sysfiles list.
-  #
-  # Use this method if system files are already present, i.e. on upgrade.
-  def update_system_files
-    sysfiles_list = openhab_runtime/"bin/userdata_sysfiles.lst"
-    return unless sysfiles_list.exist?
-
-    openhab_etc = openhab_userdata/"etc"
-
-    sysfiles_list.read.each_line do |line|
-      file = line.strip
-      next if file.empty?
-
-      target = openhab_etc/file
-      source = pkgshare/"userdata/etc"/file
-
-      next unless source.exist?
-
-      target.dirname.mkpath
-      cp source, target
-    end
-  end
-
-  # Run the openHAB JSONDB upgrade tool.
-  def run_upgradetool
-    return unless Dir.exist?(openhab_userdata/"jsondb")
-
-    ohai "Starting JSON database update ..."
-
-    env = {
-      "_JAVA_OPTIONS"    => nil,
-      "OPENHAB_USERDATA" => openhab_userdata,
-      "OPENHAB_CONF"     => openhab_conf,
-    }
-
-    java = formula_opt_bin("openjdk@21")/"java"
-    upgradetool = openhab_runtime/"bin/upgradetool.jar"
-
-    stdout, stderr, status = Open3.capture3(env, java, "-jar", upgradetool)
-    ohai stdout
-
-    if status.success?
-      ohai "JSON database updated successfully."
-    else
-      ohai stderr
-      opoo "Update tool failed, please check the openHAB website (www.openhab.org) for manual update instructions."
-    end
-  end
-
-  # Invoked by Homebrew after installation is finished.
-  #
-  # Prepares user-mutable stuff (configuration, runtime data, logs) and executes post install tasks.
-  # Adapted from the [openHAB Distribution update script](https://github.com/openhab/openhab-distro/blob/main/distributions/openhab/src/main/resources/bin/update)
-  def post_install
-    # Ensure directories exist
-    openhab_conf.mkpath
-    openhab_default.dirname.mkpath
-    openhab_userdata.mkpath
-    openhab_logs.mkpath
-
-    if (openhab_conf/"default").exist? && !openhab_default.exist?
-      ohai "Moving legacy default file to #{openhab_default}"
-      mv openhab_conf/"default", openhab_default
-    end
-
-    current_version = read_version(openhab_userdata/"etc/version.properties")
-    new_version = read_version(pkgshare/"userdata/etc/version.properties")
-    is_upgrade = current_version && new_version != current_version
-
-    scan_versioning_list current_version, "MSG", "Important notes for version" if current_version && is_upgrade
-    if current_version && is_upgrade
-      scan_versioning_list current_version, "PRE", "Performing pre-update tasks for version"
-    end
-
-    # Copy default configuration and system files
-    ohai "Installing default configuration ..."
-    install_default_file
-    install_default_configuration
-    if openhab_userdata.children.empty?
-      ohai "Installing system files ..."
-      install_system_files
-    else
-      ohai "Updating system files ..."
-      update_system_files
-    end
-    # Ensure the backup directory exists (must NOT be done before copying the system files)
-    openhab_backups.mkpath
-
-    # Clean up default configuration and system files from their temporary location
-    rm_r pkgshare
-
-    ohai "Clearing cache ..."
-    remove_cache
-
-    if is_upgrade && current_version
-      scan_versioning_list current_version, "POST", "Performing post-update tasks for version"
-    end
-
-    run_upgradetool
+    run "homebrew-post-install", base: :libexec, args: ["{{libexec}}/env", "{{pkgshare}}"], print_stdout: true
   end
 
   service do
