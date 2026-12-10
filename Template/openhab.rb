@@ -293,6 +293,7 @@ class FORMULA_NAME < Formula
     if_path_exists "openhab/default", base: :etc do
       unless_path_exists "default/$SERVICE_NAME", base: :etc do
         move "openhab/default", "default/$SERVICE_NAME", source_base: :etc, target_base: :etc
+        warn "Moved legacy default file {{etc}}/openhab/default to {{etc}}/default/$SERVICE_NAME"
       end
     end
 
