@@ -2,9 +2,8 @@
 class OpenhabMilestone < Formula
   desc "Homebrewed openHAB - Empowering the smart home"
   homepage "https://www.openhab.org/"
-  url "https://openhab.jfrog.io/artifactory/libs-milestone-local/org/openhab/distro/openhab/5.3.0.M7/openhab-5.3.0.M7.tar.gz"
-  version "5.3.0.M7"
-  sha256 "3192983f03ac1ac4cb9d199e78b163b2687ca59341a63aa5e6e1de5b2af3a686"
+  url "https://openhab.jfrog.io/artifactory/libs-milestone-local/org/openhab/distro/openhab/5.3.0.RC1/openhab-5.3.0.RC1.tar.gz"
+  sha256 "c59ae491a26439757d0f1148a97186b505ddf1b399e8259b0e8001aa83703089"
   license "EPL-2.0"
 
   depends_on "openhab-cli"
@@ -377,9 +376,9 @@ class OpenhabMilestone < Formula
         brew pin openjdk@21
 
       To install the add-ons KAR for offline use:
-        curl -L --output-dir #{openhab_addons} -o openhab-addons-5.3.0.M7.kar https://openhab.jfrog.io/artifactory/libs-milestone-local/org/openhab/distro/openhab-addons/5.3.0.M7/openhab-addons-5.3.0.M7.kar
+        curl -L --output-dir #{openhab_addons} -o openhab-addons-5.3.0.RC1.kar https://openhab.jfrog.io/artifactory/libs-milestone-local/org/openhab/distro/openhab-addons/5.3.0.RC1/openhab-addons-5.3.0.RC1.kar
       To verify its checksum:
-        echo "417ba01a508e43c0722a61d1dcb891c10401ec5e438d251d2bc8944ae98b4230 #{openhab_addons}/openhab-addons-5.3.0.M7.kar" | sha256sum -c -
+        echo "9f0fa36deede8ca0c4a7c452d735db9a1dee24e88fb425b73523d4cf1d64d896 #{openhab_addons}/openhab-addons-5.3.0.RC1.kar" | sha256sum -c -
     EOS
   end
 
