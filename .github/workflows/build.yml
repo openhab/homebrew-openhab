@@ -159,6 +159,10 @@ jobs:
           name: formulae
           path: Formula
 
+      # test-bot runs git clean, which would delete new Formulae that are not yet known to Git
+      - name: Stage downloaded Formulae
+        run: git add Formula
+
       # Avoid test-bot picking up template files
       - name: Remove Template files
         run: rm -r Template
