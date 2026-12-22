@@ -49,8 +49,9 @@ class FORMULA_NAME < Formula
   # Puts user-immutable stuff (artefacts like scripts, JARs, OSGi bundles) into the Homebrew Cellar.
   # This method MUST not write to user-mutable directories.
   def install
-    # Immediately abort if an instance of openHAB is running
-    unless `pgrep -f "openhab.*java"`.strip.empty?
+    # Immediately abort if an instance of openHAB is running.
+    # Run pgrep without a shell: a `sh -c` wrapper (e.g. dash on Linux) would match the pattern itself.
+    if quiet_system "pgrep", "-f", "openhab.*java"
       odie "openHAB is running! Please stop the process before continuing.\n" \
            "If openHAB is running as Homebrew service, execute brew services stop --keep $SERVICE_NAME"
     end
@@ -63,7 +64,7 @@ class FORMULA_NAME < Formula
     # Install the add-ons folder if not present
     openhab_home.install "addons" unless Dir.exist?(openhab_home/"addons")
 
-    # Save default configuration & userdata for post_install
+    # Keep default configuration & userdata for post_install, so `brew postinstall` can be re-run
     pkgshare.install "conf", "userdata"
 
     # Write path variables to an env file
@@ -254,9 +255,6 @@ class FORMULA_NAME < Formula
       fi
       # Ensure the backup directory exists (must NOT be done before copying the system files)
       mkdir -p "$OPENHAB_BACKUPS"
-
-      # Clean up default configuration and system files from their temporary location
-      rm -rf "$dist"
 
       # Remove caches to avoid Karaf issues on upgrade
       ohai "Clearing cache ..."
