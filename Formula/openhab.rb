@@ -2,8 +2,8 @@
 class Openhab < Formula
   desc "Homebrewed openHAB - Empowering the smart home"
   homepage "https://www.openhab.org/"
-  url "https://openhab.jfrog.io/artifactory/libs-release-local/org/openhab/distro/openhab/5.2.5/openhab-5.2.5.tar.gz"
-  sha256 "e313dab52a576d89711d0d7a4ddb790380f6ffe6a014536429878949ff5be0a6"
+  url "https://openhab.jfrog.io/artifactory/libs-release-local/org/openhab/distro/openhab/5.3.0/openhab-5.3.0.tar.gz"
+  sha256 "28579f894daec3bb06e1adf6b320298d308fa2f3296769cd15774d11cf34b937"
   license "EPL-2.0"
 
   depends_on "openhab-cli"
@@ -376,9 +376,9 @@ class Openhab < Formula
         brew pin openjdk@21
 
       To install the add-ons KAR for offline use:
-        curl -L --output-dir #{openhab_addons} -o openhab-addons-5.2.5.kar https://openhab.jfrog.io/artifactory/libs-release-local/org/openhab/distro/openhab-addons/5.2.5/openhab-addons-5.2.5.kar
+        curl -L --output-dir #{openhab_addons} -o openhab-addons-5.3.0.kar https://openhab.jfrog.io/artifactory/libs-release-local/org/openhab/distro/openhab-addons/5.3.0/openhab-addons-5.3.0.kar
       To verify its checksum:
-        echo "ac53e84a380f8c96c8b6d00ebb885fc234f8a1c1e7effc49ba7199df10f5a417 #{openhab_addons}/openhab-addons-5.2.5.kar" | sha256sum -c -
+        echo "10152e48c87e3ecb83e3534ca4ae631cc4a8049c7945b7119d16299c6dc5a847 #{openhab_addons}/openhab-addons-5.3.0.kar" | sha256sum -c -
     EOS
   end
 
