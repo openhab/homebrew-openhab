@@ -1,0 +1,40 @@
+#!/bin/bash
+
+# Looks up the latest openHAB snapshot build on Artifactory and stores it as OPENHAB_SNAPSHOT_VERSION.
+
+set -euo pipefail
+
+VERSION_FILE="${VERSION_FILE:-}"
+if [[ -z "$VERSION_FILE" ]]; then
+  echo "Error: VERSION_FILE env variable missing."
+  exit 1
+fi
+
+if [[ ! -f "$VERSION_FILE" ]]; then
+  echo "Error: $VERSION_FILE not found."
+  exit 1
+fi
+
+REPO_URL="https://openhab.jfrog.io/artifactory/libs-snapshot-local/org/openhab/distro"
+
+fetch() {
+  curl -sSfL --retry 3 "$@"
+}
+
+BASE_VERSION=$(fetch "$REPO_URL/openhab/maven-metadata.xml" | grep -oP '<version>\K[0-9.]+(?=-SNAPSHOT</version>)' | sort -V | tail -n1)
+METADATA=$(fetch "$REPO_URL/openhab/$BASE_VERSION-SNAPSHOT/maven-metadata.xml")
+TIMESTAMP=$(grep -oP '<timestamp>\K[0-9.]+' <<< "$METADATA")
+BUILD_NUMBER=$(grep -oP '<buildNumber>\K[0-9]+' <<< "$METADATA")
+# Unique version of the build, e.g. 5.3.0-20261222.140730-275
+VERSION="$BASE_VERSION-$TIMESTAMP-$BUILD_NUMBER"
+echo "Latest snapshot build: $VERSION"
+
+# Distro and add-ons are uploaded one after the other, so make sure that both are available
+for artifact in "openhab/$BASE_VERSION-SNAPSHOT/openhab-$VERSION.tar.gz" "openhab-addons/$BASE_VERSION-SNAPSHOT/openhab-addons-$VERSION.kar"; do
+  if ! fetch -I -o /dev/null "$REPO_URL/$artifact"; then
+    echo "$artifact is not available (yet). Skipping update."
+    exit 0
+  fi
+done
+
+sed -i "s/^OPENHAB_SNAPSHOT_VERSION=.*/OPENHAB_SNAPSHOT_VERSION=$VERSION/" "$VERSION_FILE"

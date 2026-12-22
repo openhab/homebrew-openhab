@@ -18,6 +18,17 @@ If you are on Linux, it is recommended to use the APT or RPM packages, as APT an
 
 For macOS, refer to the [openHAB Documentation](https://www.openhab.org/docs/installation/macos.html#package-installation).
 
+### Snapshot Builds
+
+The `openhab-snapshot` formula provides the latest snapshot build of openHAB:
+
+```shell
+brew install openhab-snapshot
+```
+
+Snapshots contain the latest changes and are often unstable, so only use them for testing or development purposes.
+As only the latest snapshot builds are available for download, run `brew update` if the download fails.
+
 ## Documentation
 
 - [openHAB](https://www.openhab.org/docs)
