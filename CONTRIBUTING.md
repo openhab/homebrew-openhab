@@ -14,6 +14,9 @@ The Homebrew Formulae are built from our [Formula template](Template/openhab.rb)
 This is done in GitHub Actions, and changes to Formulae are automatically committed to this repository.
 CI also performs various checks on the Formulae, see [brew test-bot](https://docs.brew.sh/Manpage#test-bot-options-formula).
 
+The `openhab-snapshot` Formula is updated separately by the [Update Snapshot workflow](.github/workflows/update_snapshot.yml), which checks hourly for a new snapshot build.
+This is required because Artifactory only keeps the two latest snapshot builds.
+
 When developing on a Formula, we recommend modifying the Formula in place and verify the build locally.
 Once everything is working, modify the template with your changes and run the build script from the repository root to verify templating is working as expected.
 
