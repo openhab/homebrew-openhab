@@ -29,6 +29,11 @@ jobs:
         run: |
           if shellcheck -x -s bash .github/scripts/update-version; then echo "OK"; else echo "FAILED"; exit 1; fi
 
+      - name: "ShellCheck .github/scripts/update-snapshot-version"
+        shell: bash
+        run: |
+          if shellcheck -x -s bash .github/scripts/update-snapshot-version; then echo "OK"; else echo "FAILED"; exit 1; fi
+
       - name: "ShellCheck Template/build"
         shell: bash
         run: |
@@ -51,6 +56,11 @@ jobs:
           fetch-depth: '0'
           ref: ${{ github.event_name == 'workflow_call' && 'main' || '' }}
 
+      # The snapshot build from the version file might already be deleted
+      - name: Use latest snapshot version
+        if: github.event_name == 'pull_request'
+        run: .github/scripts/update-snapshot-version
+
       - name: Load openHAB versions
         run: |
           for key in OPENHAB_VERSION OPENHAB_TESTING_VERSION OPENHAB_SNAPSHOT_VERSION; do
@@ -68,8 +78,9 @@ jobs:
           VERSION_TAG=$(echo "$OPENHAB_VERSION" | sed -E 's/^([0-9]+)\.([0-9]+)\..*/v\1.\2/')
           echo VERSION_TAG="$VERSION_TAG" >> "$GITHUB_ENV"
 
+      # On the main branch, the snapshot Formula is maintained by the "Update Snapshot" workflow
       - name: Run build script
-        run: Template/build
+        run: Template/build openhab openhab-milestone ${{ github.event_name == 'pull_request' && 'openhab-snapshot' || '' }}
 
       - name: Check for changed Formulae
         id: formulae-changed-files
@@ -89,6 +100,7 @@ jobs:
         run: |
           git add Formula/*
           git commit -m "[ci] Automated Formulae update"
+          git pull --rebase
           git push
 
       - name: Create or update version tag
