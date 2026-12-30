@@ -210,6 +210,14 @@ class FORMULA_NAME < Formula
         done < "$update_list"
       }
 
+      # Abort before changing anything if an instance of openHAB is running:
+      # `brew postinstall` can be run on its own, without the check of the install step.
+      if pgrep -f "openhab.*java" > /dev/null; then
+        echo "Error: openHAB is running! Please stop the process before continuing." >&2
+        echo "If openHAB is running as Homebrew service, execute brew services stop --keep $SERVICE_NAME" >&2
+        exit 1
+      fi
+
       current_version=$(read_version "$OPENHAB_USERDATA/etc/version.properties")
       new_version=$(read_version "$dist/userdata/etc/version.properties")
       is_upgrade=false
@@ -235,7 +243,8 @@ class FORMULA_NAME < Formula
         cp "$file" "$target"
       done
 
-      # Install all system files on installation, only update those from the sysfiles list on upgrade
+      # Install all system files on installation, only update those from the sysfiles list on upgrade.
+      # version.properties is installed last, see the end of this script.
       if [ -z "$(ls -A "$OPENHAB_USERDATA")" ]; then
         ohai "Installing system files ..."
         cp -R "$dist/userdata/." "$OPENHAB_USERDATA"
@@ -246,7 +255,7 @@ class FORMULA_NAME < Formula
             # Trim leading and trailing whitespace
             file=${file#"${file%%[![:space:]]*}"}
             file=${file%"${file##*[![:space:]]}"}
-            if [ -n "$file" ] && [ -e "$dist/userdata/etc/$file" ]; then
+            if [ -n "$file" ] && [ "$file" != version.properties ] && [ -e "$dist/userdata/etc/$file" ]; then
               mkdir -p "$(dirname "$OPENHAB_USERDATA/etc/$file")"
               cp "$dist/userdata/etc/$file" "$OPENHAB_USERDATA/etc/$file"
             fi
@@ -275,6 +284,11 @@ class FORMULA_NAME < Formula
             "for manual update instructions."
         fi
       fi 3>&1
+
+      # Install version.properties last: it marks the update as done.
+      # If a step above fails, a re-run still detects the upgrade and runs the update tasks again.
+      mkdir -p "$OPENHAB_USERDATA/etc"
+      cp "$dist/userdata/etc/version.properties" "$OPENHAB_USERDATA/etc/version.properties"
     EOS
     chmod 0755, openhab_home/"homebrew-post-install"
   end
