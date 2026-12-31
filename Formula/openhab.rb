@@ -9,7 +9,7 @@ class Openhab < Formula
   depends_on "openhab-cli"
   depends_on "openjdk@21" => :recommended
 
-  conflicts_with "openhab-milestone",
+  conflicts_with "openhab-milestone", "openhab-snapshot",
     because: "it provides a different version of openHAB"
 
   def openhab_home
@@ -221,9 +221,14 @@ class Openhab < Formula
       current_version=$(read_version "$OPENHAB_USERDATA/etc/version.properties")
       new_version=$(read_version "$dist/userdata/etc/version.properties")
       is_upgrade=false
-      if [ -n "$current_version" ] && [ "$new_version" != "$current_version" ]; then
+      # All snapshot builds of a release share the same version, so they are always handled as upgrade
+      if [ -n "$current_version" ] && { [ "$new_version" != "$current_version" ] || [[ $new_version == *-SNAPSHOT ]]; }; then
         is_upgrade=true
         current_version_number=$(version_number "$current_version")
+        # Snapshots, milestones and release candidates are older than the release itself
+        case $current_version in
+          *-*|*.*.*.*) current_version_number=$((current_version_number - 1)) ;;
+        esac
         scan_versioning_list MSG "Important notes for version"
         scan_versioning_list PRE "Performing pre-update tasks for version"
       fi
