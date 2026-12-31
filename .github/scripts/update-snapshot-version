@@ -31,10 +31,19 @@ echo "Latest snapshot build: $VERSION"
 
 # Distro and add-ons are uploaded one after the other, so make sure that both are available
 for artifact in "openhab/$BASE_VERSION-SNAPSHOT/openhab-$VERSION.tar.gz" "openhab-addons/$BASE_VERSION-SNAPSHOT/openhab-addons-$VERSION.kar"; do
-  if ! fetch -I -o /dev/null "$REPO_URL/$artifact"; then
-    echo "$artifact is not available (yet). Skipping update."
-    exit 0
-  fi
+  # No -f, so that a missing file can be told apart from other errors
+  status=$(curl -sSL --retry 3 -I -o /dev/null -w '%{http_code}' "$REPO_URL/$artifact")
+  case $status in
+    200) ;;
+    404)
+      echo "$artifact is not available (yet). Skipping update."
+      exit 0
+      ;;
+    *)
+      echo "Error: Checking $artifact failed with HTTP status $status."
+      exit 1
+      ;;
+  esac
 done
 
 sed -i "s/^OPENHAB_SNAPSHOT_VERSION=.*/OPENHAB_SNAPSHOT_VERSION=$VERSION/" "$VERSION_FILE"
