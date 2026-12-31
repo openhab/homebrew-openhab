@@ -1,0 +1,60 @@
+name: Update Snapshot
+
+on:
+  schedule:
+    # Artifactory only keeps the two latest snapshot builds and there can be several builds per day.
+    # Check hourly, as the formula would otherwise point to an already deleted build.
+    - cron: '17 * * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - 'Template/**'
+  workflow_dispatch:
+
+concurrency:
+  group: update-snapshot
+
+env:
+  VERSION_FILE: openhab.version
+
+jobs:
+  update-snapshot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: '0'
+          ref: main
+
+      - name: Update snapshot version in version file
+        id: version
+        run: |
+          .github/scripts/update-snapshot-version
+          if ! git diff --quiet "$VERSION_FILE"; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      # Skip the large downloads if there is neither a new snapshot nor a changed template
+      - name: Generate snapshot Formula
+        if: github.event_name != 'schedule' || steps.version.outputs.changed == 'true'
+        run: |
+          set -a
+          # shellcheck source=/dev/null
+          . "./$VERSION_FILE"
+          set +a
+          Template/build openhab-snapshot
+
+      - name: Commit and push
+        run: |
+          git add "$VERSION_FILE" Formula
+          if git diff --cached --quiet; then
+            echo "Snapshot Formula is up to date."
+            exit 0
+          fi
+          git config user.name "openhab-bot"
+          git config user.email "bot@openhab.org"
+          git commit -m "[ci] Update openHAB snapshot to $(grep -oP '^OPENHAB_SNAPSHOT_VERSION=\K.+' "$VERSION_FILE")"
+          git pull --rebase
+          git push

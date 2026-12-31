@@ -48,9 +48,19 @@ jobs:
       - name: Commit and push
         if: steps.changed-files.outputs.changed_files != ''
         run: |
-          git add ${{ env.VERSION_FILE }}
-          git commit -m "[ci] Update openHAB version to ${{ env.TARGET_VERSION }}"
-          git push
+          # The "Update Snapshot" workflow can push in the meantime. A rebase conflicts if the release changes
+          # OPENHAB_TESTING_VERSION, the line next to the snapshot version, so apply the update again instead.
+          for attempt in 1 2 3; do
+            git add ${{ env.VERSION_FILE }}
+            if git diff --cached --quiet; then exit 0; fi
+            git commit -m "[ci] Update openHAB version to ${{ env.TARGET_VERSION }}"
+            if git push; then exit 0; fi
+            echo "Push attempt $attempt failed."
+            git fetch origin "$GITHUB_REF_NAME"
+            git reset --hard FETCH_HEAD
+            .github/scripts/update-version "$TARGET_VERSION"
+          done
+          exit 1
 
       - name: Trigger Build Workflow
         if: steps.changed-files.outputs.changed_files != ''

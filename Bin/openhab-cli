@@ -80,6 +80,10 @@ elif [ -r "$(brew --prefix)/opt/openhab-milestone/libexec/env" ]; then
   . "$(brew --prefix)/opt/openhab-milestone/libexec/env"
   formula="openhab-milestone"
   envFile="$(brew --prefix)/opt/openhab-milestone/libexec/env"
+elif [ -r "$(brew --prefix)/opt/openhab-snapshot/libexec/env" ]; then
+  . "$(brew --prefix)/opt/openhab-snapshot/libexec/env"
+  formula="openhab-snapshot"
+  envFile="$(brew --prefix)/opt/openhab-snapshot/libexec/env"
 fi
 
 if [ -r "$(brew --prefix)/etc/default/$formula" ]; then
