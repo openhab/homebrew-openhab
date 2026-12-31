@@ -1,0 +1,175 @@
+# sandbox.yaml - https://docs.microsandbox.dev/cli/configuration
+#
+# Tested with microsandbox 0.8.7 (msb --version).
+#
+# Usage:
+#   - Once per clone: echo ./ > .git/commondir
+#   - Once per host: msb volume create homebrew-openhab-docker --kind disk --size 20G
+#   - Start: msb create --name homebrew-openhab --conf sandbox.yaml
+#   - Update: msb create --name homebrew-openhab --conf sandbox.yaml --replace
+#   - Stop: msb stop homebrew-openhab
+#   - Setup Dependencies: msb exec homebrew-openhab -- setup
+#   - After every restart: msb exec homebrew-openhab -- start-docker
+#   - Run a command: msb exec homebrew-openhab -- shellcheck -x -s bash Template/build
+#   - Clean install in a container: msb exec homebrew-openhab -- brew-docker brew install openhab
+#
+# Layout:
+#   - This file holds mounts, network policy, and the scripts.
+#   - Overlays in ~/.microsandbox/overlays/ only add env, scripts and secrets,
+#     which merge by key, and must not set a network policy or mounts.
+#
+# Note: .git/config is read-only inside the sandbox, so git commands that write it
+# (remote add, branch --set-upstream) must run on the host.
+#
+# upper_size: writable root layer, also holds the tarballs Template/build downloads to /app
+image: { oci: "ubuntu:26.04", upper_size: "8G" }
+workdir: "/app"
+# Not "restricted", as that drops CAP_SYS_ADMIN, which dockerd needs for mounts.
+security: default
+labels:
+  org: "openhab"
+  repo: "homebrew-openhab"
+mounts:
+  # Git
+  - bind: "./.git"
+    target: "/app/.git"
+  - bind: "./.git/config"
+    target: "/app/.git/config"
+    readonly: true
+  - bind: "./.git/hooks"
+    target: "/app/.git/hooks"
+    readonly: true
+  # Pins git's common dir to .git itself (file content: "./", as JGit rejects ".").
+  # Otherwise the guest could create this file to make host git load config and hooks
+  # from a directory it controls.
+  - bind: "./.git/commondir"
+    target: "/app/.git/commondir"
+    readonly: true
+  - bind: "./.gitignore"
+    target: "/app/.gitignore"
+  # Sandbox
+  - bind: "./sandbox.yaml"
+    target: "/app/sandbox.yaml"
+    readonly: true
+  # GitHub
+  - bind: "./.github"
+    target: "/app/.github"
+  # Formulae, Templates & Build Scripts
+  - bind: "./Formula"
+    target: "/app/Formula"
+  - bind: "./Template"
+    target: "/app/Template"
+  - bind: "./Bin"
+    target: "/app/Bin"
+  - bind: "./openhab.version"
+    target: "/app/openhab.version"
+  - bind: "./.ruby-version"
+    target: "/app/.ruby-version"
+  - bind: "./LICENSE"
+    target: "/app/LICENSE"
+    readonly: true
+  # Documentation
+  - bind: "./CONTRIBUTING.md"
+    target: "/app/CONTRIBUTING.md"
+  - bind: "./README.md"
+    target: "/app/README.md"
+  - bind: "./logo.svg"
+    target: "/app/logo.svg"
+  # Docker's data root needs a real ext4 disk, as overlay2 can't stack on the sandbox's
+  # OverlayFS root. No "create:" on purpose: it would make a directory volume (see Usage).
+  - named: homebrew-openhab-docker
+    target: "/var/lib/docker"
+network:
+  # Hostname allow rules only work for HTTPS with TLS interception: in strict mode
+  # (the default), HTTPS that can't be inspected is denied. The guest's system trust
+  # store gets the sandbox CA automatically; containers get it via brew-docker.
+  tls:
+    enabled: true
+  policy: public
+  # A non-empty allow list makes egress deny-by-default.
+  allow:
+    # apt (Ubuntu noble; ports.ubuntu.com serves arm64)
+    - "archive.ubuntu.com:tcp:443"
+    - "security.ubuntu.com:tcp:443"
+    - "ports.ubuntu.com:tcp:443"
+    # Docker Hub (base images)
+    - "registry-1.docker.io:tcp:443"
+    - "auth.docker.io:tcp:443"
+    - "production.cloudflare.docker.com:tcp:443"  # image layers
+    - "*.r2.cloudflarestorage.com:tcp:443"        # image layers
+    # GitHub Container Registry (homebrew/brew image, bottles)
+    - "ghcr.io:tcp:443"
+    - "pkg-containers.githubusercontent.com:tcp:443"
+    # Homebrew
+    - "formulae.brew.sh:tcp:443"        # formula API
+    - "raw.githubusercontent.com:tcp:443"  # Homebrew install script
+    - "rubygems.org:tcp:443"            # gems for brew style / audit / test-bot
+    - "index.rubygems.org:tcp:443"
+    # openHAB distribution, add-ons and docs
+    - "openhab.jfrog.io:tcp:443"
+    - "storage.googleapis.com:tcp:443"  # jfrog redirects downloads here
+    - "ci.openhab.org:tcp:443"          # snapshot builds (Jenkins)
+    - "www.openhab.org:tcp:443"         # also for brew audit --online
+    - "next.openhab.org:tcp:443"
+    # GitHub Repos, CLI & API
+    - "cli.github.com:tcp:443"          # apt repository
+    - "github.com:tcp:443"              # git over HTTPS
+    - "api.github.com:tcp:443"          # GitHub API
+    - "uploads.github.com:tcp:443"      # release asset uploads
+    - "codeload.github.com:tcp:443"     # archive downloads
+    - "objects.githubusercontent.com:tcp:443"  # release asset downloads
+    - "release-assets.githubusercontent.com:tcp:443"
+    # Claude Code
+    - "claude.ai:tcp:443"               # install.sh, account sign-in
+    - "downloads.claude.ai:tcp:443"     # native installer and auto-updater
+    - "api.anthropic.com:tcp:443"       # Claude API
+    - "platform.claude.com:tcp:443"     # OAuth token exchange and refresh
+shell: "/bin/bash"
+env:
+  # Trust the bind-mounted repo (owned by the host user, not guest root) via command-scope git config.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: "safe.directory"
+  GIT_CONFIG_VALUE_0: "/app"
+  # Used by Template/build and .github/scripts/update-version, as in CI.
+  VERSION_FILE: "openhab.version"
+  # Image used by brew-docker; override per call to test other images.
+  BREW_IMAGE: "ghcr.io/homebrew/brew:latest"
+scripts:
+  setup: |
+    set -euo pipefail
+    sed -i 's|http://|https://|' /etc/apt/sources.list.d/ubuntu.sources
+    apt-get update
+    # perl provides shasum (Template/build)
+    apt-get install -y --no-install-recommends \
+      ca-certificates curl git perl shellcheck docker.io docker-buildx iptables
+    rm -rf /var/lib/apt/lists/*
+    start-docker
+  # The sandbox has no init system, so the daemon must be started after every boot.
+  start-docker: |
+    docker info >/dev/null 2>&1 && exit 0
+    nohup dockerd >/var/log/dockerd.log 2>&1 &
+    if ! timeout 60 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'; then
+      cat /var/log/dockerd.log >&2
+      exit 1
+    fi
+  # Runs a command (default: bash) in a fresh Homebrew container with the working tree
+  # tapped as openhab/openhab. No dollar-brace expansions in here: microsandbox would
+  # substitute them from the host's environment.
+  brew-docker: |
+    set -euo pipefail
+    tap=/home/linuxbrew/.linuxbrew/Homebrew/Library/Taps/openhab/homebrew-openhab
+    tty=""
+    if [ -t 0 ] && [ -t 1 ]; then tty="-it"; fi
+    if [ $# -eq 0 ]; then set -- bash; fi
+    # `sed -i` (Template/build) leaves files on bind mounts with mode 0600, which the
+    # container's non-root user can't read.
+    chmod a+r /app/Formula/*.rb
+    # The guest's CA bundle includes the TLS interception CA. $tty is unquoted on purpose,
+    # so it disappears when empty. Homebrew only loads formulae from trusted taps.
+    exec docker run --rm $tty \
+      -v /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro \
+      -v /app:"$tap" \
+      -e HOMEBREW_NO_AUTO_UPDATE=1 \
+      -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="$tap" \
+      "$BREW_IMAGE" \
+      bash -c 'brew trust openhab/openhab >/dev/null && exec "$@"' brew-docker "$@"
