@@ -2,9 +2,9 @@
 class OpenhabSnapshot < Formula
   desc "Homebrewed openHAB - Empowering the smart home"
   homepage "https://www.openhab.org/"
-  url "https://openhab.jfrog.io/artifactory/libs-snapshot-local/org/openhab/distro/openhab/5.4.0-SNAPSHOT/openhab-5.4.0-20261231.044506-18.tar.gz"
-  version "5.4.0-20261231.044506-18"
-  sha256 "06f90129b8f9a6610e6a11539cc68f31959278d8d96ee2f6906c6f0b630a2ff1"
+  url "https://openhab.jfrog.io/artifactory/libs-snapshot-local/org/openhab/distro/openhab/5.4.0-SNAPSHOT/openhab-5.4.0-20261231.170718-20.tar.gz"
+  version "5.4.0-20261231.170718-20"
+  sha256 "9c3677a1f55280fbacc0a9df5ff5421d6e386f7e73524e4484c1f376c62f95b0"
   license "EPL-2.0"
 
   depends_on "openhab-cli"
@@ -394,9 +394,9 @@ class OpenhabSnapshot < Formula
         brew pin openjdk@21
 
       To install the add-ons KAR for offline use:
-        curl -L --output-dir #{openhab_addons} -o openhab-addons-5.4.0-20261231.044506-18.kar https://openhab.jfrog.io/artifactory/libs-snapshot-local/org/openhab/distro/openhab-addons/5.4.0-SNAPSHOT/openhab-addons-5.4.0-20261231.044506-18.kar
+        curl -L --output-dir #{openhab_addons} -o openhab-addons-5.4.0-20261231.170718-20.kar https://openhab.jfrog.io/artifactory/libs-snapshot-local/org/openhab/distro/openhab-addons/5.4.0-SNAPSHOT/openhab-addons-5.4.0-20261231.170718-20.kar
       To verify its checksum:
-        echo "3e688eaadbf0340c45e24ead439f5003d41c854ef594a8d7418a237f0e79a791 #{openhab_addons}/openhab-addons-5.4.0-20261231.044506-18.kar" | sha256sum -c -
+        echo "3e321369a6df4d09cd18e413a3340b9263ce6ad860e5ca14850ef73ca09cc749 #{openhab_addons}/openhab-addons-5.4.0-20261231.170718-20.kar" | sha256sum -c -
     EOS
   end
 
