@@ -1,8 +1,8 @@
 class OpenhabCli < Formula
   desc "Homebrewed CLI for openHAB - Empowering the smart home"
   homepage "https://www.openhab.org/"
-  url "https://github.com/openhab/homebrew-openhab/archive/refs/tags/cli-v0.3.tar.gz"
-  sha256 "b3e5e09626bcbadfcc118a9fd8df8840ebbaadca2a0ad453b1514e114bb82105"
+  url "https://github.com/openhab/homebrew-openhab/archive/refs/tags/cli-v0.4.tar.gz"
+  sha256 "c37476369126b1c06c8ee4e6be5ef0f52651dea54845f4d1421d7607d12a3839"
   license "EPL-2.0"
 
   def install
