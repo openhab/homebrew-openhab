@@ -204,7 +204,12 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
         run: |
-          formulae=$(git diff --cached --name-only --diff-filter=d HEAD^1 -- Formula | sed -E 's|^Formula/(.*)\.rb$|openhab/openhab/\1|' | paste -sd, -)
+          paths=(Formula)
+          # The snapshot Formula is generated for the latest build, so it can differ without being changed by the PR
+          if git diff --quiet HEAD^1 HEAD -- Template "$VERSION_FILE" Formula/openhab-snapshot.rb; then
+            paths+=(':!Formula/openhab-snapshot.rb')
+          fi
+          formulae=$(git diff --cached --name-only --diff-filter=d HEAD^1 -- "${paths[@]}" | sed -E 's|^Formula/(.*)\.rb$|openhab/openhab/\1|' | paste -sd, -)
           # test-bot skips Formulae with unbottled dependencies, unless the dependency is tested in the same run
           if [[ -n "$formulae" && ",$formulae," != *,openhab/openhab/openhab-cli,* ]]; then
             formulae="openhab/openhab/openhab-cli,$formulae"

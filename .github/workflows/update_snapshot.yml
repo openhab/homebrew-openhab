@@ -1,10 +1,13 @@
 name: Update Snapshot
 
 on:
+  # Artifactory only keeps the two latest snapshot builds and there can be several builds per day.
+  # The formula needs to be updated after every build, as it would otherwise point to an already deleted build.
+  repository_dispatch:
+    types: [update-snapshot]
+  # Fallback, as GitHub skips most of the scheduled runs: with an hourly schedule, there were up to 9 hours between runs
   schedule:
-    # Artifactory only keeps the two latest snapshot builds and there can be several builds per day.
-    # Check hourly, as the formula would otherwise point to an already deleted build.
-    - cron: '17 * * * *'
+    - cron: '7,22,37,52 * * * *'
   push:
     branches:
       - main
@@ -40,7 +43,7 @@ jobs:
 
       # Skip the large downloads if there is neither a new snapshot nor a changed template
       - name: Generate snapshot Formula
-        if: github.event_name != 'schedule' || steps.version.outputs.changed == 'true'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || steps.version.outputs.changed == 'true'
         run: |
           set -a
           # shellcheck source=/dev/null
